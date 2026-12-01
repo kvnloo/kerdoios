@@ -1,0 +1,33 @@
+id: openai-promo-credits
+class: A
+kind: A4
+provider: openai
+resource: api-credits
+access: api
+privacy: public
+limits:
+  - name: credits
+    value: unknown
+    unit: credits
+    window: one_time
+    reset: never
+    perishable: true
+meter:
+  kind: none
+expires: 2027-01-31
+terms:
+  url: https://openai.com/policies/terms-of-use
+  verified_at: 2026-12-01
+  lines: []
+  flags: []
+status: blocked
+blocked:
+  step: claim
+  gate: kevin
+  reason_kind: card
+  why: "Redeeming needs a card on file."
+  ask: "Add a card to the OpenAI org, or say skip."
+evidence:
+  - url: https://platform.openai.com/settings/organization/billing
+    quote: "Fixture quote."
+    verified_at: 2026-12-01

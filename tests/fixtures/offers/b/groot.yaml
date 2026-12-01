@@ -1,0 +1,22 @@
+id: groot
+class: B
+kind: B1
+provider: owned
+resource: "RTX 3080 Ti, 8 GB RAM"
+access: owned
+privacy: local_only
+limits:
+  - name: idle_hours
+    value: unknown
+    unit: hours
+    window: day
+    reset: fixed_utc
+    perishable: true
+meter:
+  kind: manual
+status: in_use
+wired_into: "hermes:profile:groot"
+evidence:
+  - command: nvidia-smi --query-gpu=name --format=csv
+    quote: "NVIDIA GeForce RTX 3080 Ti"
+    verified_at: 2026-12-01
