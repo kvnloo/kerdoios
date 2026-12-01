@@ -79,6 +79,9 @@ def main(argv: list[str] | None = None) -> int:
     rows_sub = rows_p.add_subparsers(dest="rows_command", required=True)
     rows_validate = rows_sub.add_parser("validate", help="Validate every <class>/<id>.yaml under a directory")
     rows_validate.add_argument("dir", help="Offers directory, e.g. inventory/offers")
+    rows_export = rows_sub.add_parser("export", help="Summarize usable capacity/day and optionally write JSON")
+    rows_export.add_argument("dir", type=Path)
+    rows_export.add_argument("--out", type=Path)
 
     rt_p = sub.add_parser(
         "runtime",
@@ -223,7 +226,15 @@ def main(argv: list[str] | None = None) -> int:
 
         try:
             rows = load_rows(Path(ns.dir))
-        except OfferRowError as exc:
+            if ns.rows_command == "export":
+                from datetime import datetime, timezone
+                from .rows_export import export_rows, write_export
+
+                if not rows:
+                    raise OfferRowError("no offer rows found")
+                write_export(export_rows(rows, ns.dir, datetime.now(timezone.utc)), ns.out)
+                return 0
+        except (OfferRowError, OSError) as exc:
             print(str(exc), file=sys.stderr)
             return 1
         by_status = Counter(r.status for r in rows)
