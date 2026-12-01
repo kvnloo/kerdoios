@@ -12,6 +12,47 @@ ResourceType = Literal["llm", "gpu", "cpu", "vm", "service"]
 PrivacyClass = Literal["public", "confidential", "local_only"]
 ProvenanceKind = Literal["provider_claim", "public_benchmark", "hermes_benchmark", "observed_execution", "fixture"]
 
+# Rivers inventory vocabulary. inventory/TAXONOMY.md is the prose for these sets.
+OfferClass = Literal["A", "B", "C", "D", "E"]
+OFFER_KINDS: dict[str, tuple[str, ...]] = {
+    "A": ("A1", "A2", "A3", "A4", "A5"),
+    "B": ("B1", "B2", "B3", "B4"),
+    "C": ("C1", "C2"),
+    "D": ("D1",),
+    "E": ("E1", "E2"),
+}
+Window = Literal["minute", "hour", "five_hour", "day", "week", "month", "one_time", "none"]
+WINDOW_SECONDS: dict[str, float | None] = {
+    "minute": 60.0,
+    "hour": 3600.0,
+    "five_hour": 5 * 3600.0,
+    "day": 86400.0,
+    "week": 7 * 86400.0,
+    "month": 30 * 86400.0,
+    "one_time": None,
+    "none": None,
+}
+ResetRule = Literal["fixed_utc", "rolling", "anchored", "on_expiry", "never", "unknown"]
+MeterKind = Literal["burn_pace", "rate_limit_headers", "receipts", "provider_api", "manual", "none"]
+AccessKind = Literal["api", "cli", "harness", "app_on_device", "browser", "owned"]
+OfferStatus = Literal[
+    "idea", "researched", "eligible", "signed_up", "keyed", "wired", "metered", "in_use", "blocked", "dead"
+]
+# Forward order of the lifecycle; blocked and dead sit outside it.
+STATUS_ORDER: tuple[str, ...] = (
+    "idea", "researched", "eligible", "signed_up", "keyed", "wired", "metered", "in_use",
+)
+GateOwner = Literal["kevin", "provider", "agent"]
+TERMS_FLAGS: tuple[str, ...] = (
+    "one_account_per_person",
+    "no_commercial_use",
+    "no_automation",
+    "no_resale",
+    "personal_use_only",
+    "region_restricted",
+    "trains_on_inputs",
+)
+
 
 class Mode(str, Enum):
     FREE = "free"
@@ -101,6 +142,7 @@ class ResourceOffer:
     privacy_ok: tuple[PrivacyClass, ...] = ("public", "confidential")
     source: str = "fixture"
     confidence: float = 0.5
+    facts: OfferFacts | None = None  # set when the offer came from a ledger row
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -112,12 +154,81 @@ class QuotaConstraint:
 
     name: str
     limit: float
-    unit: str = "requests"  # requests | tokens | usd | seconds
+    unit: str = "requests"  # requests | tokens | usd | seconds | pct | credits | hours | minutes | gpu_hours
     group: str | None = None  # shared group id for multi-model MoA
     remaining: float | None = None
+    # Ledger facts. None means the row did not say, never "no window".
+    window: Window | None = None
+    reset: ResetRule | None = None
+    reset_at: str | None = None  # ISO-8601, only for anchored resets
+    perishable: bool = False  # unused capacity is lost at reset
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+@dataclass(frozen=True)
+class Evidence:
+    quote: str
+    verified_at: str  # YYYY-MM-DD
+    url: str | None = None
+    command: str | None = None
+
+
+@dataclass(frozen=True)
+class Terms:
+    url: str
+    verified_at: str
+    lines: tuple[str, ...] = ()
+    flags: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Meter:
+    kind: MeterKind
+    lane: str | None = None  # burn_pace: live.json lanes key
+    ref: str | None = None  # provider_api / receipts: adapter-specific locator
+
+
+@dataclass(frozen=True)
+class Blocked:
+    step: str
+    gate: GateOwner
+    reason_kind: str  # money | card | phone | eligibility | other
+    why: str
+    ask: str | None = None
+
+
+@dataclass(frozen=True)
+class OfferFacts:
+    """One Rivers-inventory row: who holds it, how it is metered, what it may be used for."""
+
+    row_id: str
+    offer_class: OfferClass
+    kind: str
+    provider: str
+    resource: str
+    status: OfferStatus
+    evidence: tuple[Evidence, ...]
+    path: str = ""  # <class>/<id>.yaml relative to the offers dir
+    account: str | None = None
+    secret: str | None = None  # bws key name only
+    access: AccessKind | None = None
+    automation: str | None = None
+    capability: str | None = None  # semantic-router:<provider>#<model>
+    privacy: PrivacyClass | None = None
+    limits: tuple[QuotaConstraint, ...] = ()
+    unknown_limits: tuple[str, ...] = ()
+    meter: Meter | None = None
+    terms: Terms | None = None
+    wired_into: str | None = None
+    expires: str | None = None
+    blocked: Blocked | None = None
+    dead_reason: str | None = None
+
+    @property
+    def usable(self) -> bool:
+        return self.status in ("metered", "in_use")
 
 
 @dataclass(frozen=True)

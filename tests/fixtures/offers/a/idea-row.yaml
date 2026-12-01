@@ -1,0 +1,10 @@
+id: idea-row
+class: A
+kind: A2
+provider: example
+resource: unknown
+status: idea
+evidence:
+  - url: https://example.com/free-tier
+    quote: "Listed on a free LLM API list."
+    verified_at: 2026-12-01

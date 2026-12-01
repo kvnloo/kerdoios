@@ -1,0 +1,44 @@
+# Fixture row: shape only. Real rows live in the private inventory (see inventory/TAXONOMY.md).
+id: groq-gpt-oss-120b
+class: A
+kind: A2
+provider: groq
+resource: openai/gpt-oss-120b
+capability: semantic-router:groq#openai/gpt-oss-120b
+account: acct-a
+secret: GROQ_API_KEY
+access: api
+privacy: public
+limits:
+  - name: rpd
+    value: 1000
+    unit: requests
+    window: day
+    reset: fixed_utc
+    perishable: true
+  - name: tpd
+    value: 200000
+    unit: tokens
+    window: day
+    reset: fixed_utc
+    perishable: true
+  - name: tpm
+    value: unknown
+    unit: tokens
+    window: minute
+    reset: rolling
+    perishable: true
+meter:
+  kind: rate_limit_headers
+terms:
+  url: https://groq.com/terms-of-use
+  verified_at: 2026-12-01
+  lines:
+    - "Fixture line: record the clauses that limit how we may use the tier."
+  flags: [no_resale]
+status: in_use
+wired_into: sr:free
+evidence:
+  - url: https://console.groq.com/docs/rate-limits
+    quote: "openai/gpt-oss-120b: 30 RPM, 1K RPD, 8K TPM, 200K TPD"
+    verified_at: 2026-09-21

@@ -1,0 +1,31 @@
+id: claude-max-lane-1
+class: A
+kind: A1
+provider: anthropic
+resource: claude-max-subscription
+account: acct-a
+access: cli
+privacy: confidential
+limits:
+  - name: weekly
+    value: 100
+    unit: pct
+    window: week
+    reset: anchored
+    reset_at: "2026-12-03T08:00:00Z"
+    perishable: true
+meter:
+  kind: burn_pace
+  lane: claude
+terms:
+  url: https://www.anthropic.com/legal/consumer-terms
+  verified_at: 2026-12-01
+  lines:
+    - "Fixture line."
+  flags: [personal_use_only]
+status: metered
+wired_into: routing-pick
+evidence:
+  - command: "jq .lanes.claude ~/.local/state/routing/live.json"
+    quote: "weekly_used_pct 37.0, hours_to_reset 49.1"
+    verified_at: 2026-12-01

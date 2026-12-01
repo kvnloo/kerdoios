@@ -75,6 +75,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     inv_p.add_argument("--refresh", action="store_true", help="Bypass inventory cache and fetch live OpenRouter")
 
+    rows_p = sub.add_parser("rows", help="Rivers inventory offer rows (inventory/TAXONOMY.md)")
+    rows_sub = rows_p.add_subparsers(dest="rows_command", required=True)
+    rows_validate = rows_sub.add_parser("validate", help="Validate every <class>/<id>.yaml under a directory")
+    rows_validate.add_argument("dir", help="Offers directory, e.g. inventory/offers")
+
     rt_p = sub.add_parser(
         "runtime",
         help="Runtime inventory projection: typed trust per role, evidence, location, backend",
@@ -210,6 +215,19 @@ def main(argv: list[str] | None = None) -> int:
                 state_reason=getattr(ns, "state_reason", None),
             )
         )
+        return 0
+    if ns.command == "rows":
+        from collections import Counter
+
+        from .offer_rows import OfferRowError, load_rows
+
+        try:
+            rows = load_rows(Path(ns.dir))
+        except OfferRowError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        by_status = Counter(r.status for r in rows)
+        print(f"{len(rows)} rows valid; " + ", ".join(f"{k}={v}" for k, v in sorted(by_status.items())))
         return 0
     if ns.command == "economics":
         print(
