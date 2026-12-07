@@ -82,6 +82,10 @@ def main(argv: list[str] | None = None) -> int:
     rows_export = rows_sub.add_parser("export", help="Summarize usable capacity/day and optionally write JSON")
     rows_export.add_argument("dir", type=Path)
     rows_export.add_argument("--out", type=Path)
+    rows_export.add_argument("--with-meters", action="store_true", help="Enrich rows from local burn-pace, quota-ledger and receipt meters")
+    rows_export.add_argument("--live-json", type=Path, default=None, help="Path to burn-pace live.json")
+    rows_export.add_argument("--quota-ledger", type=Path, default=None, help="Path to quota_ledger.json")
+    rows_export.add_argument("--receipts", type=Path, default=None, help="Path to usage receipts JSONL")
 
     rt_p = sub.add_parser(
         "runtime",
@@ -232,7 +236,18 @@ def main(argv: list[str] | None = None) -> int:
 
                 if not rows:
                     raise OfferRowError("no offer rows found")
-                write_export(export_rows(rows, ns.dir, datetime.now(timezone.utc)), ns.out)
+                write_export(
+                    export_rows(
+                        rows,
+                        ns.dir,
+                        datetime.now(timezone.utc),
+                        read_meters=bool(ns.with_meters),
+                        live_path=ns.live_json,
+                        ledger_path=ns.quota_ledger,
+                        receipts_path=ns.receipts,
+                    ),
+                    ns.out,
+                )
                 return 0
         except (OfferRowError, OSError) as exc:
             print(str(exc), file=sys.stderr)
