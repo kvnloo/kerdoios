@@ -36,3 +36,10 @@ class RowsExportTests(unittest.TestCase):
             self.assertEqual(list(Path(tmp).iterdir()), [path])
             write_export(report, path)
             self.assertEqual(json.loads(path.read_text()), report)
+
+    def test_offer_rows_v1_contract_fixture_does_not_drift(self):
+        contract_path = Path(__file__).parent / 'fixtures' / 'offer_rows.v1.json'
+        self.assertTrue(contract_path.is_file(), 'missing contract fixture tests/fixtures/offer_rows.v1.json')
+        expected = export_rows(load_rows(FIXTURES), Path('tests/fixtures/offers'), NOW)
+        actual = json.loads(contract_path.read_text(encoding='utf-8'))
+        self.assertEqual(actual, expected)

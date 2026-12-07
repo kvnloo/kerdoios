@@ -1,0 +1,202 @@
+{
+  "backlog": {
+    "blocked": 1,
+    "idea": 1
+  },
+  "capacity_per_day": {
+    "pct": 14.285714285714286,
+    "requests": 1000.0,
+    "tokens": 200000.0
+  },
+  "generated_at": "2026-12-01T00:00:00Z",
+  "offers_dir": "tests/fixtures/offers",
+  "rows": [
+    {
+      "access": "cli",
+      "account": "acct-a",
+      "capability": null,
+      "class": "A",
+      "id": "claude-max-lane-1",
+      "kind": "A1",
+      "limits": [
+        {
+          "group": null,
+          "limit": 100.0,
+          "name": "weekly",
+          "observed_at": null,
+          "perishable": true,
+          "remaining": null,
+          "remaining_source": "unknown",
+          "reset": "anchored",
+          "reset_at": "2026-12-03T08:00:00Z",
+          "unit": "pct",
+          "window": "week"
+        }
+      ],
+      "per_day": {
+        "pct": 14.285714285714286
+      },
+      "privacy": "confidential",
+      "provider": "anthropic",
+      "resource": "claude-max-subscription",
+      "secret": null,
+      "status": "metered",
+      "terms_flags": [
+        "personal_use_only"
+      ],
+      "usable": true,
+      "wired_into": "routing-pick"
+    },
+    {
+      "access": "api",
+      "account": "acct-a",
+      "capability": "semantic-router:groq#openai/gpt-oss-120b",
+      "class": "A",
+      "id": "groq-gpt-oss-120b",
+      "kind": "A2",
+      "limits": [
+        {
+          "group": null,
+          "limit": 1000.0,
+          "name": "rpd",
+          "observed_at": null,
+          "perishable": true,
+          "remaining": null,
+          "remaining_source": "unknown",
+          "reset": "fixed_utc",
+          "reset_at": null,
+          "unit": "requests",
+          "window": "day"
+        },
+        {
+          "group": null,
+          "limit": 200000.0,
+          "name": "tpd",
+          "observed_at": null,
+          "perishable": true,
+          "remaining": null,
+          "remaining_source": "unknown",
+          "reset": "fixed_utc",
+          "reset_at": null,
+          "unit": "tokens",
+          "window": "day"
+        },
+        {
+          "group": null,
+          "limit": null,
+          "name": "tpm",
+          "observed_at": null,
+          "perishable": null,
+          "remaining": null,
+          "remaining_source": "unknown",
+          "reset": null,
+          "reset_at": null,
+          "unit": null,
+          "window": null
+        }
+      ],
+      "per_day": {
+        "requests": 1000.0,
+        "tokens": 200000.0
+      },
+      "privacy": "public",
+      "provider": "groq",
+      "resource": "openai/gpt-oss-120b",
+      "secret": "GROQ_API_KEY",
+      "status": "in_use",
+      "terms_flags": [
+        "no_resale"
+      ],
+      "usable": true,
+      "wired_into": "sr:free"
+    },
+    {
+      "access": null,
+      "account": null,
+      "capability": null,
+      "class": "A",
+      "id": "idea-row",
+      "kind": "A2",
+      "limits": [],
+      "per_day": {},
+      "privacy": null,
+      "provider": "example",
+      "resource": "unknown",
+      "secret": null,
+      "status": "idea",
+      "terms_flags": [],
+      "usable": false,
+      "wired_into": null
+    },
+    {
+      "access": "api",
+      "account": null,
+      "capability": null,
+      "class": "A",
+      "id": "openai-promo-credits",
+      "kind": "A4",
+      "limits": [
+        {
+          "group": null,
+          "limit": null,
+          "name": "credits",
+          "observed_at": null,
+          "perishable": null,
+          "remaining": null,
+          "remaining_source": "unknown",
+          "reset": null,
+          "reset_at": null,
+          "unit": null,
+          "window": null
+        }
+      ],
+      "per_day": {},
+      "privacy": "public",
+      "provider": "openai",
+      "resource": "api-credits",
+      "secret": null,
+      "status": "blocked",
+      "terms_flags": [],
+      "usable": false,
+      "wired_into": null
+    },
+    {
+      "access": "owned",
+      "account": null,
+      "capability": null,
+      "class": "B",
+      "id": "groot",
+      "kind": "B1",
+      "limits": [
+        {
+          "group": null,
+          "limit": null,
+          "name": "idle_hours",
+          "observed_at": null,
+          "perishable": null,
+          "remaining": null,
+          "remaining_source": "unknown",
+          "reset": null,
+          "reset_at": null,
+          "unit": null,
+          "window": null
+        }
+      ],
+      "per_day": {},
+      "privacy": "local_only",
+      "provider": "owned",
+      "resource": "RTX 3080 Ti, 8 GB RAM",
+      "secret": null,
+      "status": "in_use",
+      "terms_flags": [],
+      "usable": true,
+      "wired_into": "hermes:profile:groot"
+    }
+  ],
+  "schema": "kerdoios.offer_rows.v1",
+  "unnormalized": [
+    "groot/idle_hours",
+    "groq-gpt-oss-120b/tpm",
+    "openai-promo-credits/credits"
+  ]
+}
