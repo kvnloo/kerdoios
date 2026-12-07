@@ -1,0 +1,16 @@
+id: blocked-row
+class: A
+kind: A2
+provider: groq
+resource: openai/gpt-oss-120b
+status: blocked
+blocked:
+  step: claim
+  gate: kevin
+  reason_kind: card
+  why: "Fixture: needs a card."
+  ask: "Add a card?"
+evidence:
+  - url: https://example.invalid/limits
+    quote: "fixture"
+    verified_at: 2026-12-01

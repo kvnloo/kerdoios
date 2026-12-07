@@ -61,6 +61,28 @@ def _inventory_row(offer) -> dict:
     }
 
 
+def _row_view(facts) -> dict:
+    return {
+        "id": facts.row_id,
+        "status": facts.status,
+        "account": facts.account,
+        "wired_into": facts.wired_into,
+        "terms_flags": list(facts.terms.flags) if facts.terms else [],
+        "limits": [
+            {"name": q.name, "limit": q.limit, "unit": q.unit, "window": q.window, "perishable": q.perishable}
+            for q in facts.limits
+        ],
+    }
+
+
+def _add_rows_args(item: argparse.ArgumentParser) -> None:
+    item.add_argument("--rows", type=Path, default=None, metavar="DIR", help="Merge usable Rivers offer rows from DIR (see docs/rivers-inventory.md)")
+    item.add_argument("--rows-meters", action="store_true", help="With --rows: read local burn-pace, quota-ledger and receipt meters; exhausted rows are dropped")
+    item.add_argument("--live-json", type=Path, default=None, help="With --rows-meters: burn-pace live.json")
+    item.add_argument("--quota-ledger", type=Path, default=None, help="With --rows-meters: quota_ledger.json")
+    item.add_argument("--receipts", type=Path, default=None, help="With --rows-meters: usage receipts JSONL")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="kerdoios", description="Hermes Kerdoios — allot scarce compute")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -74,6 +96,7 @@ def main(argv: list[str] | None = None) -> int:
         help="Keep free models as the initial list (OpenRouter public/snapshot, plus keyed Groq/Cerebras free-tier; implies live, omits fixture)",
     )
     inv_p.add_argument("--refresh", action="store_true", help="Bypass inventory cache and fetch live OpenRouter")
+    _add_rows_args(inv_p)
 
     rows_p = sub.add_parser("rows", help="Rivers inventory offer rows (inventory/TAXONOMY.md)")
     rows_sub = rows_p.add_subparsers(dest="rows_command", required=True)
@@ -94,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
     rt_p.add_argument("--live", action="store_true", default=True)
     rt_p.add_argument("--no-fixture", action="store_true", default=True)
     rt_p.add_argument("--k8s", action="store_true", help="Include Kubernetes capacity as offers")
-    rt_p.add_argument("--gguf-dir", default="/mnt/zer0models/zer0-models/gguf")
+    rt_p.add_argument("--gguf-dir", default="<private:mount-path>/zer0-models/gguf")
     rt_p.add_argument("--evidence", action="append", default=None,
                       help="JSON evidence document to fold into typed trust (repeatable)")
     rt_p.add_argument("--summary", action="store_true", help="Counts and trust map only")
@@ -103,6 +126,7 @@ def main(argv: list[str] | None = None) -> int:
     explain_p = sub.add_parser("explain", help="Print why workers were placed")
     for item in (plan_p, explain_p):
         item.add_argument("--live", action="store_true")
+        _add_rows_args(item)
         item.add_argument(
             "--free",
             action="store_true",
@@ -288,14 +312,44 @@ def main(argv: list[str] | None = None) -> int:
     if free_only:
         live = True
         include_fixture = False
+    rows_dir = getattr(ns, "rows", None)
+    if rows_dir is not None and not (live or free_only):
+        # Explicit rows are the inventory: do not add the demo catalog beside them.
+        include_fixture = False
     offers = discover_all(
         include_fixture=include_fixture,
         live=live,
         free_only=free_only,
         refresh=refresh,
     )
+    policy = None
+    if rows_dir is not None:
+        from datetime import datetime, timezone
+
+        from .offer_rows import OfferRowError
+        from .quota import PlanningPolicy
+        from .rows_merge import merge_rows
+
+        meters = None
+        if ns.rows_meters:
+            meters = dict(live_path=ns.live_json, ledger_path=ns.quota_ledger, receipts_path=ns.receipts)
+        try:
+            merged = merge_rows(offers, rows_dir, datetime.now(timezone.utc), meter_kwargs=meters)
+        except (OfferRowError, OSError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        offers = merged.offers
+        for note in merged.notes:
+            print(f"rows: {note}", file=sys.stderr)
+        policy = PlanningPolicy(free_only=free_only) if free_only else None
     if ns.command == "inventory":
-        print(json.dumps([_inventory_row(o) for o in offers], indent=2))
+        out = []
+        for o in offers:
+            item = _inventory_row(o)
+            if o.facts is not None:
+                item["row"] = _row_view(o.facts)
+            out.append(item)
+        print(json.dumps(out, indent=2))
         return 0
     if ns.command == "runtime":
         import json as _json
@@ -314,7 +368,7 @@ def main(argv: list[str] | None = None) -> int:
         s = projection.summary(entries)
         print(_json.dumps(s if ns.summary else s, indent=2))
         return 0
-    built = plan(offers, requirement, use_observed=bool(getattr(ns, "observed", False)))
+    built = plan(offers, requirement, use_observed=bool(getattr(ns, "observed", False)), policy=policy)
     if ns.command == "explain":
         print(explain(offers, requirement, built))
         return 0

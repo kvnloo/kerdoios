@@ -1,0 +1,118 @@
+[
+  {
+    "id": "groq/free-70b",
+    "provider": "groq",
+    "model": "llama-3.3-70b",
+    "concurrency": 20,
+    "context": 128000,
+    "source": "fixture",
+    "free": true,
+    "prices": {
+      "input": null,
+      "output": null
+    },
+    "tools": [
+      "github",
+      "*"
+    ]
+  },
+  {
+    "id": "cerebras/free-coder",
+    "provider": "cerebras",
+    "model": "qwen-coder",
+    "concurrency": 20,
+    "context": 128000,
+    "source": "fixture",
+    "free": true,
+    "prices": {
+      "input": null,
+      "output": null
+    },
+    "tools": [
+      "github",
+      "*"
+    ]
+  },
+  {
+    "id": "openrouter/free",
+    "provider": "openrouter",
+    "model": "free-pool",
+    "concurrency": 30,
+    "context": 128000,
+    "source": "fixture",
+    "free": true,
+    "prices": {
+      "input": null,
+      "output": null
+    },
+    "tools": [
+      "github",
+      "*"
+    ]
+  },
+  {
+    "id": "local/qwen-32b",
+    "provider": "local",
+    "model": "qwen-32b",
+    "concurrency": 4,
+    "context": 128000,
+    "source": "fixture",
+    "free": true,
+    "prices": {
+      "input": null,
+      "output": null
+    },
+    "tools": [
+      "github",
+      "*"
+    ]
+  },
+  {
+    "id": "nous/hermes-70b",
+    "provider": "nous-portal",
+    "model": "hermes-4-70b",
+    "concurrency": 8,
+    "context": 128000,
+    "source": "fixture",
+    "free": true,
+    "prices": {
+      "input": null,
+      "output": null
+    },
+    "tools": [
+      "github",
+      "*"
+    ]
+  },
+  {
+    "id": "frontier/paid",
+    "provider": "paid-api",
+    "model": "frontier-codex",
+    "concurrency": 50,
+    "context": 200000,
+    "source": "fixture",
+    "free": false,
+    "prices": {
+      "input": 3e-06,
+      "output": 1.2e-05
+    },
+    "tools": [
+      "github",
+      "*"
+    ]
+  },
+  {
+    "id": "tiny/8k-no-tools",
+    "provider": "openrouter",
+    "model": "tiny-8k",
+    "concurrency": 100,
+    "context": 8192,
+    "source": "fixture",
+    "free": false,
+    "prices": {
+      "input": null,
+      "output": null
+    },
+    "tools": []
+  }
+]

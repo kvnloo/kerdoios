@@ -1,0 +1,45 @@
+{
+  "schema": "kerdoios.execution_plan.v2",
+  "estimated_cost": 0.0,
+  "estimated_duration_seconds": 0.19,
+  "confidence": 0.77,
+  "placements": [
+    {
+      "offer_id": "cerebras/free-coder",
+      "provider": "cerebras",
+      "model": "qwen-coder",
+      "workers": 8,
+      "estimated_cost": 0.0,
+      "reasons": [
+        "$0 marginal cost (quota or credit)",
+        "expiring free capacity",
+        "capability 0.77",
+        "p50 190ms"
+      ]
+    }
+  ],
+  "fallbacks": [
+    "groq/free-70b",
+    "openrouter/free",
+    "nous/hermes-70b",
+    "local/qwen-32b",
+    "frontier/paid"
+  ],
+  "rejections": [
+    {
+      "offer_id": "tiny/8k-no-tools",
+      "reason": "context 8192 < 128000"
+    }
+  ],
+  "mode": "cheap",
+  "unplaced_workers": 0,
+  "free_only": false,
+  "no_paid_spill": true,
+  "no_free_capacity": false,
+  "retry_policy": {
+    "max_retries": 0,
+    "on_failure": "fallback"
+  },
+  "quota_reservations": [],
+  "join_policy": "all"
+}
