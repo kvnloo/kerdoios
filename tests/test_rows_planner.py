@@ -64,7 +64,9 @@ class LegacyOutputUnchanged(unittest.TestCase):
             out = io.StringIO()
             with redirect_stdout(out):
                 self.assertEqual(main(argv), 0)
-            self.assertEqual(out.getvalue(), (FX / golden).read_text(), argv)
+            # explain() already ends with a newline; the CLI adds its own.
+            expected = (FX / golden).read_text() + ("\n" if argv[0] == "explain" else "")
+            self.assertEqual(out.getvalue(), expected, argv)
 
     def test_free_without_rows_passes_discovery_through_untouched(self) -> None:
         offers = [_groq()]
@@ -72,6 +74,104 @@ class LegacyOutputUnchanged(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertNotIn('"row"', out)
         disc.assert_called_once()
+
+    def test_free_inventory_golden(self):
+        from kerdoios.providers.openrouter import discover_snapshot
+        code, out, _, _ = _run(["inventory", "--free"], discover_snapshot()[:1])
+        self.assertEqual(code, 0)
+        self.assertEqual(out, (FX / "golden_inventory_free.json").read_text())
+
+
+class Guardrails(unittest.TestCase):
+    def test_live_catalog_is_not_authorization_to_spend(self):
+        for prices in (dict(input_token_price=0.002), dict(remaining_credits=80_000), {}):
+            code, out, _, disc = _run(["plan", "--live", "--rows", str(ROWS), "--no-tools"], [_groq(**prices)])
+            self.assertEqual(code, 0)
+            self.assertFalse(disc.call_args.kwargs["include_fixture"])
+            self.assertTrue(json.loads(out)["no_free_capacity"])
+
+    def test_offline_inventory_shows_balances_and_a_positive_plan(self):
+        with TemporaryDirectory() as tmp:
+            path = _ledger(tmp, tpd=QuotaDimension(limit=200000, remaining=9600, source="provider_header"))
+            args = ["--rows", str(ROWS), "--rows-meters", "--quota-ledger", str(path)]
+            code, out, _, _ = _run(["inventory", *args])
+            self.assertEqual(code, 0)
+            entry = json.loads(out)[0]
+            self.assertEqual(entry["row"]["capability"], "semantic-router:groq#openai/gpt-oss-120b")
+            self.assertEqual(entry["row"]["privacy"], "public")
+            self.assertEqual(entry["quota"]["dimensions"]["tpd"]["remaining"], 9600)
+            self.assertEqual(entry["quota"]["dimensions"]["tpd"]["source"], "provider_header")
+            self.assertIsNone(entry["quota"]["dimensions"]["rpd"]["remaining"])
+            code, out, _, _ = _run(["plan", *args, "--workers", "2", "--mode", "free", "--no-tools",
+                                    "--coding", "0", "--reasoning", "0", "--context", "4096"])
+            self.assertEqual(code, 0)
+            self.assertEqual(json.loads(out)["placements"][0]["workers"], 1)
+            self.assertEqual(json.loads(out)["unplaced_workers"], 1)
+
+    def test_no_unrelated_fallback_for_blocked_rows(self):
+        code, out, _, _ = _run(["plan", "--rows", str(UNPLANNED), "--free", "--no-tools"],
+                                [_groq(remaining_free_quota=100000)])
+        self.assertEqual(code, 0)
+        self.assertTrue(json.loads(out)["no_free_capacity"])
+
+    def test_offline_free_planning_never_assumes_zero_price(self):
+        argv = ["plan", "--rows", str(ROWS), "--mode", "free", "--no-tools", "--workers", "2",
+                "--coding", "0", "--reasoning", "0", "--context", "4096"]
+        with TemporaryDirectory() as tmp:
+            path = _ledger(tmp, rpd=QuotaDimension(limit=1000, remaining=3, source="provider_header"))
+            code, out, _, disc = _run(argv + ["--rows-meters", "--quota-ledger", str(path)])
+        self.assertEqual(code, 0)
+        self.assertFalse(disc.call_args.kwargs["live"])
+        self.assertTrue(json.loads(out)["no_free_capacity"])
+        self.assertEqual(json.loads(out)["unplaced_workers"], 2)
+
+    def test_limits_are_not_remaining(self):
+        offer = merge_rows([_groq()], ROWS, NOW).offers[0]
+        assert offer.economics.quota is not None
+        self.assertEqual(offer.economics.quota.dim("rpd").limit, 1000)
+        self.assertIsNone(offer.economics.quota.remaining("rpd"))
+        self.assertFalse(is_free(offer))
+
+    def test_privacy_and_terms_do_not_widen_adapter(self):
+        offer = merge_rows([_groq()], ROWS, NOW).offers[0]
+        self.assertEqual(offer.privacy_ok, ("public",))
+        with TemporaryDirectory() as tmp:
+            shutil.copytree(ROWS, Path(tmp) / "o")
+            row = Path(tmp) / "o/a/groq-gpt-oss-120b.yaml"
+            row.write_text(row.read_text().replace("no_resale", "no_automation"))
+            self.assertEqual(merge_rows([_groq()], Path(tmp) / "o", NOW).offers, [])
+
+    def test_expired_headers_cannot_create_capacity(self):
+        now = datetime.now(timezone.utc)
+        with TemporaryDirectory() as tmp:
+            for ts, reset in [(now.timestamp() - 100000, None), (now.timestamp(), now.timestamp() - 1)]:
+                path = Path(tmp) / "quota.json"
+                dim = QuotaDimension(limit=200000, remaining=9000, source="provider_header", reset_at=reset)
+                QuotaLedger(path).record(QuotaState(provider="groq", model=MODEL, observed_at=ts,
+                                                  dimensions={"tpd": dim}), now=ts)
+                merged = merge_rows([], ROWS, now, meter_kwargs=dict(ledger_path=path))
+                self.assertEqual(merged.offers, [])
+
+    def test_empty_receipts_are_not_remaining(self):
+        with TemporaryDirectory() as tmp:
+            shutil.copytree(ROWS, Path(tmp) / "o")
+            row = Path(tmp) / "o/a/groq-gpt-oss-120b.yaml"
+            row.write_text(row.read_text().replace("rate_limit_headers", "receipts"))
+            path = Path(tmp) / "empty.jsonl"
+            path.touch()
+            self.assertEqual(merge_rows([], Path(tmp) / "o", NOW, meter_kwargs=dict(receipts_path=path)).offers, [])
+
+    def test_binding_dimension_caps_concurrent_workers(self):
+        for rpd, tpd, expected in [(1, 50000, 1), (10, 9700, 2), (10, 200, 0)]:
+            with TemporaryDirectory() as tmp:
+                path = _ledger(tmp, rpd=QuotaDimension(limit=1000, remaining=rpd, source="provider_header"),
+                               tpd=QuotaDimension(limit=200000, remaining=tpd, source="provider_header"))
+                code, out, _, _ = _run(["plan", "--rows", str(ROWS), "--free", "--workers", "4", "--no-tools",
+                                        "--rows-meters", "--quota-ledger", str(path)], [_groq()])
+            self.assertEqual(code, 0)
+            plan = json.loads(out)
+            self.assertEqual(plan["unplaced_workers"], 4 - expected)
+            self.assertEqual(plan["no_free_capacity"], expected == 0)
 
 
 class Enrichment(unittest.TestCase):
@@ -156,7 +256,7 @@ class FailClosed(unittest.TestCase):
     def test_exhausted_meter_drops_the_matching_offer(self) -> None:
         with TemporaryDirectory() as tmp:
             ledger = _ledger(tmp, rpd=QuotaDimension(limit=1000, remaining=0, source="provider_header"))
-            merged = merge_rows([_groq()], ROWS, NOW, meter_kwargs=dict(ledger_path=ledger))
+            merged = merge_rows([_groq()], ROWS, datetime.now(timezone.utc), meter_kwargs=dict(ledger_path=ledger))
         self.assertEqual(merged.offers, [])
         self.assertTrue(any("exhausted" in n for n in merged.notes))
 
@@ -165,7 +265,8 @@ class FailClosed(unittest.TestCase):
             merged = merge_rows([_groq()], ROWS, NOW, meter_kwargs=dict(ledger_path=Path(tmp) / "none.json"))
         offer = merged.offers[0]
         self.assertIsNotNone(offer.facts)
-        self.assertIsNone(offer.economics.quota)
+        assert offer.economics.quota is not None
+        self.assertFalse(offer.economics.quota.has_free_capacity())
 
 
 class Meters(unittest.TestCase):
@@ -176,7 +277,8 @@ class Meters(unittest.TestCase):
                 rpd=QuotaDimension(limit=1000, remaining=640, source="provider_header"),
                 tpd=QuotaDimension(limit=200000, remaining=150000, source="provider_header"),
             )
-            offer = merge_rows([_groq()], ROWS, NOW, meter_kwargs=dict(ledger_path=ledger)).offers[0]
+            offer = merge_rows([_groq()], ROWS, datetime.now(timezone.utc), meter_kwargs=dict(ledger_path=ledger)).offers[0]
+        assert offer.economics.quota is not None
         self.assertEqual(offer.economics.quota.remaining("rpd"), 640)
         self.assertEqual(offer.economics.remaining_free_quota, 150000)
         self.assertTrue(is_free(offer))
@@ -185,23 +287,25 @@ class Meters(unittest.TestCase):
         adapter = QuotaState(provider="groq", model=MODEL, dimensions={"rpd": QuotaDimension(limit=1000, remaining=7, source="provider_header")})
         with TemporaryDirectory() as tmp:
             ledger = _ledger(tmp, rpd=QuotaDimension(limit=1000, remaining=640, source="provider_header"))
-            offer = merge_rows([_groq(quota=adapter)], ROWS, NOW, meter_kwargs=dict(ledger_path=ledger)).offers[0]
+            offer = merge_rows([_groq(quota=adapter)], ROWS, datetime.now(timezone.utc), meter_kwargs=dict(ledger_path=ledger)).offers[0]
+        assert offer.economics.quota is not None
         self.assertEqual(offer.economics.quota.remaining("rpd"), 7)
 
     def test_measured_row_without_adapter_becomes_its_own_offer_once(self) -> None:
         with TemporaryDirectory() as tmp:
             ledger = _ledger(tmp, tpd=QuotaDimension(limit=200000, remaining=1000, source="provider_header"))
-            merged = merge_rows([], ROWS, NOW, meter_kwargs=dict(ledger_path=ledger))
+            merged = merge_rows([], ROWS, datetime.now(timezone.utc), meter_kwargs=dict(ledger_path=ledger))
         self.assertEqual([o.id for o in merged.offers], ["ledger:groq-gpt-oss-120b"])
 
     def test_same_model_second_row_does_not_double_capacity(self) -> None:
         with TemporaryDirectory() as tmp:
             shutil.copytree(ROWS, Path(tmp) / "o")
             src = (ROWS / "a/groq-gpt-oss-120b.yaml").read_text().replace("id: groq-gpt-oss-120b", "id: groq-gpt-oss-120b-dup")
-            (Path(tmp) / "o/a/groq-gpt-oss-120b-dup.yaml").write_text(src)
+            (Path(tmp) / "o/a/groq-gpt-oss-120b-dup.yaml").write_text(src.replace("acct-a", "acct-b"))
             merged = merge_rows([_groq()], Path(tmp) / "o", NOW)
         self.assertEqual(len(merged.offers), 1)
         # Rows load in sorted path order, so the winner is deterministic.
+        assert merged.offers[0].facts is not None
         self.assertEqual(merged.offers[0].facts.row_id, "groq-gpt-oss-120b-dup")
         self.assertTrue(any(n.startswith("groq-gpt-oss-120b:") and "already counted" in n for n in merged.notes))
 

@@ -11,4 +11,3 @@ Fallback order: groq/free-70b, openrouter/free, nous/hermes-70b, local/qwen-32b,
 
 Not selected (hard filter):
   - tiny/8k-no-tools: context 8192 < 128000
-

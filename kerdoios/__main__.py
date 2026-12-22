@@ -66,6 +66,8 @@ def _row_view(facts) -> dict:
         "id": facts.row_id,
         "status": facts.status,
         "account": facts.account,
+        "capability": facts.capability,
+        "privacy": facts.privacy,
         "wired_into": facts.wired_into,
         "terms_flags": list(facts.terms.flags) if facts.terms else [],
         "limits": [
@@ -102,6 +104,10 @@ def main(argv: list[str] | None = None) -> int:
     rows_sub = rows_p.add_subparsers(dest="rows_command", required=True)
     rows_validate = rows_sub.add_parser("validate", help="Validate every <class>/<id>.yaml under a directory")
     rows_validate.add_argument("dir", help="Offers directory, e.g. inventory/offers")
+    rows_validate.add_argument("--catalog", type=Path, help="Resolve capability refs in a local semantic-router checkout")
+    rows_stale = rows_sub.add_parser("stale", help="List rows older than N days by newest evidence, oldest first")
+    rows_stale.add_argument("dir", type=Path)
+    rows_stale.add_argument("--days", type=int, default=30)
     rows_export = rows_sub.add_parser("export", help="Summarize usable capacity/day and optionally write JSON")
     rows_export.add_argument("dir", type=Path)
     rows_export.add_argument("--out", type=Path)
@@ -254,6 +260,20 @@ def main(argv: list[str] | None = None) -> int:
 
         try:
             rows = load_rows(Path(ns.dir))
+            if ns.rows_command == "validate" and ns.catalog is not None:
+                from .rows_check import validate_catalog
+
+                if not rows:
+                    raise OfferRowError("no offer rows found")
+                validate_catalog(rows, ns.catalog)
+            if ns.rows_command == "stale":
+                from .rows_check import stale_rows
+
+                if not Path(ns.dir).is_dir():
+                    raise OfferRowError(f"not an offers directory: {ns.dir}")
+                for path, age in stale_rows(rows, days=ns.days):
+                    print(f"{path} {age}")
+                return 0
             if ns.rows_command == "export":
                 from datetime import datetime, timezone
                 from .rows_export import export_rows, write_export
@@ -313,7 +333,13 @@ def main(argv: list[str] | None = None) -> int:
         live = True
         include_fixture = False
     rows_dir = getattr(ns, "rows", None)
-    if rows_dir is not None and not (live or free_only):
+    if rows_dir is None and getattr(ns, "rows_meters", False):
+        parser.error("--rows-meters requires --rows DIR")
+    if ns.command in ("plan", "explain", "inventory") and not ns.rows_meters and any(
+        path is not None for path in (ns.live_json, ns.quota_ledger, ns.receipts)
+    ):
+        parser.error("meter paths require --rows DIR --rows-meters")
+    if rows_dir is not None:
         # Explicit rows are the inventory: do not add the demo catalog beside them.
         include_fixture = False
     offers = discover_all(
@@ -328,7 +354,7 @@ def main(argv: list[str] | None = None) -> int:
 
         from .offer_rows import OfferRowError
         from .quota import PlanningPolicy
-        from .rows_merge import merge_rows
+        from .rows_merge import merge_rows, planning_offers
 
         meters = None
         if ns.rows_meters:
@@ -341,13 +367,19 @@ def main(argv: list[str] | None = None) -> int:
         offers = merged.offers
         for note in merged.notes:
             print(f"rows: {note}", file=sys.stderr)
-        policy = PlanningPolicy(free_only=free_only) if free_only else None
+        if requirement is not None:
+            # An explicit private inventory is the eligible set, not permission to
+            # fall through to unrelated snapshot models or paid seats.
+            policy = PlanningPolicy(free_only=True)
+            offers = planning_offers(offers, requirement)
     if ns.command == "inventory":
         out = []
         for o in offers:
             item = _inventory_row(o)
             if o.facts is not None:
                 item["row"] = _row_view(o.facts)
+                if o.economics.quota is not None:
+                    item["quota"] = o.economics.quota.to_dict()
             out.append(item)
         print(json.dumps(out, indent=2))
         return 0

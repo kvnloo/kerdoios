@@ -1,0 +1,18 @@
+[
+  {
+    "id": "inclusionai/ling-3.0-flash-vl:free",
+    "provider": "inclusionai",
+    "model": "inclusionai/ling-3.0-flash-vl:free",
+    "concurrency": 30,
+    "context": 262144,
+    "source": "openrouter:snapshot",
+    "free": true,
+    "prices": {
+      "input": 0.0,
+      "output": 0.0
+    },
+    "tools": [
+      "*"
+    ]
+  }
+]

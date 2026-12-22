@@ -9,6 +9,7 @@ reads secrets, never calls a provider and never writes rows.
 from __future__ import annotations
 
 import re
+from datetime import date
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -69,7 +70,13 @@ def _at_least(status: Any, stage: str) -> bool:
 
 
 def _date_ok(value: Any) -> bool:
-    return bool(_DATE.match(str(value))) if value is not None else False
+    if not _DATE.fullmatch(str(value)):
+        return False
+    try:
+        date.fromisoformat(str(value))
+    except ValueError:
+        return False
+    return True
 
 
 def _check_limits(row: Mapping[str, Any], errors: list[str]) -> None:
@@ -222,8 +229,8 @@ def validate_row(row: Any, *, rel_path: str) -> list[str]:
         if row.get("kind") not in OFFER_KINDS[offer_class]:
             errors.append(f"kind {row.get('kind')!r} is not in class {offer_class} {OFFER_KINDS[offer_class]}")
     for key in ("provider", "resource"):
-        if not row.get(key):
-            errors.append(f"{key}: required")
+        if not isinstance(row.get(key), str) or not row.get(key):
+            errors.append(f"{key}: required string")
     status = row.get("status")
     if status not in STATUSES:
         errors.append(f"status: {status!r} not in {list(STATUS_ORDER) + ['blocked', 'dead']}")
@@ -240,7 +247,7 @@ def validate_row(row: Any, *, rel_path: str) -> list[str]:
     if privacy is None and _at_least(status, "wired"):
         errors.append(f"privacy: required at status {status!r}")
     account = row.get("account")
-    if account is not None and _EMAIL.search(str(account)):
+    if account is not None and (not isinstance(account, str) or _EMAIL.search(account)):
         errors.append("account: a label, not an email (rows must not carry PII)")
     secret = row.get("secret")
     if secret is not None and not _SECRET_NAME.match(str(secret)):
@@ -335,6 +342,7 @@ def load_rows(offers_dir: Path) -> list[OfferFacts]:
     errors: list[str] = []
     rows: list[OfferFacts] = []
     seen: dict[str, str] = {}
+    resources: dict[tuple[str, str, str | None], str] = {}
     for path in sorted(Path(offers_dir).glob("*/*.yaml")):
         rel = path.relative_to(offers_dir).as_posix()
         try:
@@ -350,7 +358,13 @@ def load_rows(offers_dir: Path) -> list[OfferFacts]:
             errors.append(f"{rel}: id {data['id']!r} already used by {seen[data['id']]}")
             continue
         seen[data["id"]] = rel
-        rows.append(_facts(data, rel))
+        facts = _facts(data, rel)
+        key = (facts.provider, facts.resource, facts.account or None)
+        if key in resources:
+            errors.append(f"{rel}: duplicate (provider, resource, account) already used by {resources[key]}")
+            continue
+        resources[key] = rel
+        rows.append(facts)
     if errors:
         raise OfferRowError("\n".join(errors))
     return rows

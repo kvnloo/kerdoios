@@ -1,11 +1,25 @@
 # Rivers inventory: contracts
 
-Row schema and lifecycle: `inventory/TAXONOMY.md` (built: `kerdoios rows
-validate`, `rows export`, meter adapters, `--rows` on the planner). Not
-built yet: `rows stale`. This file holds the three contracts those build
-tickets implement: the export document, meter adapters,
+Row schema and lifecycle: `inventory/TAXONOMY.md`. This file covers
+local setup checks, the export document, meter adapters,
 and the research-engine stages. Kerdoios stays a ledger and planner: no second
 gateway, no provider SDK, no sign-ups, no scraping inside the package.
+
+## Offline setup checks
+
+```bash
+python3 -m kerdoios rows validate "$OFFERS" --catalog "$SEMANTIC_ROUTER"
+python3 -m kerdoios rows stale "$OFFERS" --days 30
+```
+
+`OFFERS` contains `<class>/<id>.yaml` files. A duplicate `(provider, resource, account)`
+is an error naming both files. Different accounts remain separate inventory rows.
+`--catalog` resolves each declared `semantic-router:<provider>#<model>` against
+`config/catalog/resources/providers/<provider>.yaml` in the given checkout, by exact
+`models[].id` or `models[].catalog`. Omit the flag for format-only reference checks.
+A valid reference is not proof of access, quality or remaining capacity. No fields are copied.
+`stale` prints `<path> <age-in-days>` oldest first when the newest evidence predates
+the cutoff (UTC; strictly more than N days). This is a review queue, not deletion.
 
 ## 1. Export document (`kerdoios rows export`)
 
@@ -82,24 +96,27 @@ class MeterReading:
 ### Planner input: `--rows DIR`
 
 ```bash
-kerdoios inventory --free --rows <dir>                    # Groq row listed once, facts attached
-kerdoios plan --free --rows <dir> --rows-meters \
-    --quota-ledger ~/.cache/kerdoios/quota_ledger.json    # exhausted rows drop their offer
-kerdoios explain --rows <dir> --workers 4
+# Offline. Use an actual meter, never the capacity/day summary as a balance.
+python3 -m kerdoios inventory --rows "$OFFERS" --rows-meters
+python3 -m kerdoios plan --rows "$OFFERS" --rows-meters --mode free --workers 8
+python3 -m kerdoios explain --rows "$OFFERS" --rows-meters --mode free --workers 8
+# Opt-in adapter discovery (can access the network):
+python3 -m kerdoios inventory --free --rows "$OFFERS" --rows-meters
 ```
 
-Rules, all enforced by `kerdoios/rows_merge.py`:
+Planner rules (`kerdoios/rows_merge.py` and `kerdoios/__main__.py`):
 
 - Only `metered` and `in_use` rows that have not passed `expires` count. Anything else is skipped and named on stderr (`rows: <id>: skipped (...)`).
 - Only class A kinds A2/A3 (a model id in `resource`) are plannable. A1 lanes, A4 credits, A5 apps and non-LLM rows are routed by other tools and never become offers.
 - A row **enriches** the live or free adapter offer on `(provider, model)`: it attaches `facts`, fills quota windows the adapter does not know (the adapter's own windows win) and sets the reset horizon from the soonest perishable limit (`Economics.seconds_until_quota_reset`) when the adapter has none.
 - With no matching adapter offer a row becomes its own offer only if a meter measured positive remaining capacity. Capability, context and prices stay at unknown defaults, so such an offer rarely survives hard filters.
-- A row never makes a price free. Prices stay `None`; `is_free` turns true only through a measured `tpd` remaining, the same rule as any other offer.
-- One offer per `(provider, model)`: a second row for the same model (same account again, or another account) is skipped, so capacity is never summed twice.
+- The row cannot widen privacy, remove prices or authorize spending. No-automation terms and local-only rows exclude remote inference. A known limit is not a balance. Only positive measured `tpd` can add a scalar free token budget on an unpriced, non-credit offer. The planner refuses credit-only and paid-only fallbacks.
+- The first eligible account per `(provider, model)` wins. Additional accounts do not multiply a shared model meter. Concurrent placements are bounded by known remaining requests and estimated tokens per worker in each applicable window. This is a single-request estimate, not a reservation or a cross-model shared-pool guarantee.
 - `--rows-meters` reads local meters through `read_meter` (`--live-json`, `--quota-ledger`, `--receipts`, defaults as in `rows export`). A measured dimension at or below 0 drops the matching adapter offer. An unmeasured meter is not capacity and not exhaustion.
-- `--rows` without `--live`/`--free` adds no fixture demo offers. With `--free --rows`, `plan`/`explain` run free-only, so an all-unusable directory returns `no_free_capacity: true`.
+- Without `--free` or `--live`, `--rows` is offline. Unlike `--mode free` (scoring), `--free` opts into adapter discovery. Neither discovery nor `--rows` grants permission to spend. `inventory` may show unmatched adapters; `plan` and `explain` using `--rows` admit only offers backed by usable rows, never demos or unrelated adapters. No eligible workers means `no_free_capacity: true`.
+- Header meters require a timestamp in the current window, before reset, at most one minute/hour/day old as appropriate; fixed UTC days also end at midnight. An empty or unrelated receipt log cannot establish remaining allowance. Evidence age, meter age, and the 26-hour export deadline are separate checks.
 - An invalid or empty rows directory exits 1 and plans nothing. Without `--rows`, output is byte-identical to before (golden files in `tests/fixtures/golden_*`).
-- `inventory --rows` adds a `row` object (id, status, account, wired_into, terms flags, limits) to offers that carry facts; `explain` adds a `ledger row` line per selected offer.
+- `inventory --rows` adds a `row` object (id, status, account, capability, privacy, wired_into, terms flags, limits) and available `quota` dimensions with provenance to offers that carry facts; `explain` adds a `ledger row` line per selected offer.
 
 ## 3. Research engine (discover → prune)
 

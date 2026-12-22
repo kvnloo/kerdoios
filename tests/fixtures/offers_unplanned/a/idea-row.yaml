@@ -2,7 +2,7 @@ id: idea-row
 class: A
 kind: A2
 provider: groq
-resource: openai/gpt-oss-120b
+resource: openai/gpt-oss-20b
 status: idea
 evidence:
   - url: https://example.invalid/limits

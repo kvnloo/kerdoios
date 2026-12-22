@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, time, timezone
 import json
+import math
 import os
 from pathlib import Path
 from typing import Any, Iterable, Mapping
@@ -197,15 +198,26 @@ def read_rate_limit_headers(
     except Exception:
         return MeterReading(row_id=facts.row_id, observed_at=None, dimensions=dims)
 
-    if state is None:
+    if state is None or state.observed_at is None or not 0 <= now - state.observed_at < 86400:
         return MeterReading(row_id=facts.row_id, observed_at=None, dimensions=dims)
 
+    fixed_days = {lim.name for lim in facts.limits if lim.window == "day" and lim.reset == "fixed_utc"}
     for name in list(dims):
         # Match strictly by dimension name so a minute TPM header never fills a daily TPD limit.
         reported = state.dimensions.get(name)
         if reported is None or not reported.known:
             continue
-        limit_val = reported.limit if dims[name].limit is None else (reported.limit if reported.limit is not None else dims[name].limit)
+        # Re-exporting an old ledger must not turn a closed window into fresh stock.
+        ttl = {"rpm": 60, "tpm": 60, "rph": 3600, "tph": 3600}.get(name, 86400)
+        if now - state.observed_at >= ttl:
+            continue
+        if reported.reset_at is not None and not reported.reset_at > now:
+            continue
+        if name in fixed_days and now // 86400 != state.observed_at // 86400:
+            continue
+        if reported.remaining is not None and not math.isfinite(reported.remaining):
+            continue
+        limit_val = reported.limit if reported.limit is not None else dims[name].limit
         dims[name] = QuotaDimension(
             limit=limit_val,
             remaining=reported.remaining,
@@ -249,7 +261,7 @@ def read_receipts(
         if path is not None:
             try:
                 loaded = load_receipts(path)
-            except OSError:
+            except (OSError, UnicodeError):
                 loaded = None
 
     if loaded is None:
@@ -267,6 +279,9 @@ def read_receipts(
             since=since_ts,
             until=now,
         )
+        # An empty, unrelated or malformed log is not evidence of a full allowance.
+        if not usage.requests or (lim.unit == "tokens" and not usage.total_tokens):
+            continue
         used = float(usage.requests) if (lim.unit == "requests" or lim.name == "rpd") else float(usage.total_tokens)
         dims[lim.name] = QuotaDimension(
             limit=float(lim.limit),
