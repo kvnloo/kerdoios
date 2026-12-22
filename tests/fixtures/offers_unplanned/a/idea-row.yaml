@@ -1,0 +1,10 @@
+id: idea-row
+class: A
+kind: A2
+provider: groq
+resource: openai/gpt-oss-120b
+status: idea
+evidence:
+  - url: https://example.invalid/limits
+    quote: "fixture"
+    verified_at: 2026-12-01

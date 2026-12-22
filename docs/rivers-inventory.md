@@ -1,8 +1,8 @@
 # Rivers inventory: contracts
 
 Row schema and lifecycle: `inventory/TAXONOMY.md` (built: `kerdoios rows
-validate`). Not built yet: `rows export`, `rows stale`, meter adapters,
-`--rows` on the planner. This file holds the three contracts those build
+validate`, `rows export`, meter adapters, `--rows` on the planner). Not
+built yet: `rows stale`. This file holds the three contracts those build
 tickets implement: the export document, meter adapters,
 and the research-engine stages. Kerdoios stays a ledger and planner: no second
 gateway, no provider SDK, no sign-ups, no scraping inside the package.
@@ -77,7 +77,29 @@ class MeterReading:
 
 - **sr:free pool** (MBP, z0intelligence#290): for every usable row with `wired_into: sr:free`, take `rpm/rpd/tpm/tpd` limits and `remaining` from the export instead of its hard-coded table. A model with no export row keeps today's hard-coded value and logs `offers: no row`. The pool still executes; the ledger never does.
 - **routing-pick / routing_core** (kvnloo/home): keeps reading `live.json` for paid lanes (it already does) and `routing.json` for rules. New: `--kind <k> --public` free-lane candidates come from usable A2/A3 rows with `privacy: public`, ordered by perishable remaining. Facts live in the export; rules stay in `routing.json`. Its existing `load_ledger()` means `routing.json`; the new loader is named `load_offers()` to keep the two apart.
-- **Kerdoios planner**: `inventory/plan --rows <dir>` merges usable rows as `ResourceOffer(facts=...)`. A row that matches a live adapter offer on `(provider, model)` enriches it (limits, account, terms) instead of adding a duplicate. `--free` without `--rows` is unchanged.
+- **Kerdoios planner**: `inventory|plan|explain --rows <dir>`, see below.
+
+### Planner input: `--rows DIR`
+
+```bash
+kerdoios inventory --free --rows <dir>                    # Groq row listed once, facts attached
+kerdoios plan --free --rows <dir> --rows-meters \
+    --quota-ledger ~/.cache/kerdoios/quota_ledger.json    # exhausted rows drop their offer
+kerdoios explain --rows <dir> --workers 4
+```
+
+Rules, all enforced by `kerdoios/rows_merge.py`:
+
+- Only `metered` and `in_use` rows that have not passed `expires` count. Anything else is skipped and named on stderr (`rows: <id>: skipped (...)`).
+- Only class A kinds A2/A3 (a model id in `resource`) are plannable. A1 lanes, A4 credits, A5 apps and non-LLM rows are routed by other tools and never become offers.
+- A row **enriches** the live or free adapter offer on `(provider, model)`: it attaches `facts`, fills quota windows the adapter does not know (the adapter's own windows win) and sets the reset horizon from the soonest perishable limit (`Economics.seconds_until_quota_reset`) when the adapter has none.
+- With no matching adapter offer a row becomes its own offer only if a meter measured positive remaining capacity. Capability, context and prices stay at unknown defaults, so such an offer rarely survives hard filters.
+- A row never makes a price free. Prices stay `None`; `is_free` turns true only through a measured `tpd` remaining, the same rule as any other offer.
+- One offer per `(provider, model)`: a second row for the same model (same account again, or another account) is skipped, so capacity is never summed twice.
+- `--rows-meters` reads local meters through `read_meter` (`--live-json`, `--quota-ledger`, `--receipts`, defaults as in `rows export`). A measured dimension at or below 0 drops the matching adapter offer. An unmeasured meter is not capacity and not exhaustion.
+- `--rows` without `--live`/`--free` adds no fixture demo offers. With `--free --rows`, `plan`/`explain` run free-only, so an all-unusable directory returns `no_free_capacity: true`.
+- An invalid or empty rows directory exits 1 and plans nothing. Without `--rows`, output is byte-identical to before (golden files in `tests/fixtures/golden_*`).
+- `inventory --rows` adds a `row` object (id, status, account, wired_into, terms flags, limits) to offers that carry facts; `explain` adds a `ledger row` line per selected offer.
 
 ## 3. Research engine (discover → prune)
 

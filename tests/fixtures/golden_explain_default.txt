@@ -1,0 +1,14 @@
+Kerdoios plan  mode=cheap  cost=$0.0000  workers=8/8  confidence=0.77
+
+Selected cerebras/qwen-coder  workers=8  cost=$0.0000
+  + $0 marginal cost (quota or credit)
+  + expiring free capacity
+  + capability 0.77
+  + p50 190ms
+  + context 128000
+
+Fallback order: groq/free-70b, openrouter/free, nous/hermes-70b, local/qwen-32b, frontier/paid
+
+Not selected (hard filter):
+  - tiny/8k-no-tools: context 8192 < 128000
+

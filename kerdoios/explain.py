@@ -28,6 +28,9 @@ def explain(offers: list[ResourceOffer], req: WorkRequirement, built: ExecutionP
         lines.append(f"Selected {placement.provider}/{model}  workers={placement.workers}  cost=${placement.estimated_cost:.4f}")
         for reason in placement.reasons:
             lines.append(f"  + {reason}")
+        if offer and offer.facts:
+            who = f", account {offer.facts.account}" if offer.facts.account else ""
+            lines.append(f"  + ledger row {offer.facts.row_id} ({offer.facts.status}{who})")
         if offer and offer.capacity.context_window:
             lines.append(f"  + context {offer.capacity.context_window}")
         lines.append("")
